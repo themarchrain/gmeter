@@ -52,11 +52,12 @@ func TestEditRequestFields(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("http://127.0.0.1:18080/api")
 
-	if err := tt.Click("方法"); err != nil {
-		t.Fatalf("focus method: %v", err)
+	if err := tt.Click("请求方法"); err != nil {
+		t.Fatalf("open method select: %v", err)
 	}
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Type("PUT")
+	if err := tt.Click("GET"); err != nil {
+		t.Fatalf("choose method: %v", err)
+	}
 
 	_, item := app.selected()
 	if item == nil {
@@ -65,7 +66,7 @@ func TestEditRequestFields(t *testing.T) {
 	if item.Request.URL != "http://127.0.0.1:18080/api" {
 		t.Errorf("url = %q", item.Request.URL)
 	}
-	if item.Request.Method != "PUT" {
+	if item.Request.Method != "GET" {
 		t.Errorf("method = %q", item.Request.Method)
 	}
 	if !app.dirty {

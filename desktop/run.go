@@ -20,7 +20,19 @@ func Run() error {
 			Content:   ui.View(app.view),
 		})
 		app.attach(win)
-		win.OnClose(func(e *mygo.CloseEvent) { app.StopRun() })
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if app.isDirty() && !app.allowClose {
+				e.PreventDefault()
+				app.confirm = &confirmState{
+					Action:      confirmQuit,
+					Title:       "退出 gmeter",
+					Message:     "未保存的更改将丢失，仍要退出吗？",
+					ActionLabel: "退出",
+				}
+				return
+			}
+			app.StopRun()
+		})
 	})
 	return mygo.App.Run()
 }
@@ -30,7 +42,7 @@ func (a *App) menu() *mygo.Menu {
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			{ID: "open", Label: "打开…", Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
-				go a.OpenWorkspace()
+				a.requestOpen()
 			}},
 			{ID: "save", Label: "保存", Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.SaveWorkspace()

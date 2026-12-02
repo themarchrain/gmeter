@@ -32,4 +32,5 @@ func (a *App) view(c *ui.Context) {
 			})
 		})
 	})
+	a.confirmView(c)
 }

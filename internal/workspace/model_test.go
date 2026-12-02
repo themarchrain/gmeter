@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"reflect"
 	"strconv"
 	"testing"
 )
@@ -177,5 +178,91 @@ func prefixIDs(prefix string) func() string {
 	return func() string {
 		next++
 		return prefix + "-" + strconv.Itoa(next)
+	}
+}
+
+func TestRemoveNestedGroup(t *testing.T) {
+	workspace := normalizeOrFail(t, `{
+		"version": 2,
+		"groups": [{"id": "g1", "name": "Parent", "items": [], "groups": [
+			{"id": "g2", "name": "Child", "items": []}
+		]}]
+	}`)
+
+	if !workspace.RemoveGroup("g2") {
+		t.Fatal("expected nested group removal to succeed")
+	}
+	if workspace.FindGroup("g2") != nil {
+		t.Error("nested group should be gone")
+	}
+	if len(workspace.Groups[0].Groups) != 0 {
+		t.Errorf("parent groups = %+v", workspace.Groups[0].Groups)
+	}
+	if workspace.RemoveGroup("g1") {
+		t.Error("the last top-level group should be kept")
+	}
+}
+
+func TestCloneItem(t *testing.T) {
+	source := Item{
+		ID:   "source",
+		Name: "Original",
+		Execution: ExecutionOverrides{
+			Threads: intPtr(3),
+			DryRun:  boolPtr(true),
+		},
+		Request: Request{
+			URL:     "https://example.com",
+			Method:  "POST",
+			Headers: map[string]string{"X-Shared": "1"},
+			Body:    "{}",
+		},
+		Users: []User{{Headers: map[string]string{"token": "one"}}},
+	}
+
+	cloned := CloneItem(source, prefixIDs("clone"))
+	if cloned.ID != "clone-1" || cloned.Name != source.Name {
+		t.Errorf("cloned = %+v", cloned)
+	}
+	if !reflect.DeepEqual(cloned.Request, source.Request) {
+		t.Errorf("request = %+v, want %+v", cloned.Request, source.Request)
+	}
+	if len(cloned.Users) != 1 || !reflect.DeepEqual(cloned.Users, source.Users) {
+		t.Errorf("users = %+v", cloned.Users)
+	}
+
+	cloned.Request.Headers["X-Shared"] = "changed"
+	cloned.Users[0].Headers["token"] = "changed"
+	*cloned.Execution.Threads = 9
+	if source.Request.Headers["X-Shared"] != "1" {
+		t.Error("request headers should be deep copied")
+	}
+	if source.Users[0].Headers["token"] != "one" {
+		t.Error("user headers should be deep copied")
+	}
+	if *source.Execution.Threads != 3 {
+		t.Error("execution overrides should be deep copied")
+	}
+}
+
+func TestGroupNamesAndFindByName(t *testing.T) {
+	workspace := normalizeOrFail(t, `{
+		"version": 2,
+		"groups": [
+			{"id": "g1", "name": "API", "items": [], "groups": [{"id": "g2", "name": "Nested", "items": []}]},
+			{"id": "g3", "name": "Web", "items": []}
+		]
+	}`)
+
+	names := workspace.GroupNames()
+	want := []string{"API", "Nested", "Web"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("names = %v, want %v", names, want)
+	}
+	if group := workspace.FindGroupByName("Nested"); group == nil || group.ID != "g2" {
+		t.Errorf("nested group = %+v", group)
+	}
+	if workspace.FindGroupByName("Missing") != nil {
+		t.Error("missing group should be nil")
 	}
 }

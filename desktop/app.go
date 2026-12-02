@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,29 @@ const (
 	tabResults
 )
 
+type headerRow struct {
+	Key   string
+	Value string
+}
+
+type confirmAction int
+
+const (
+	confirmOpen confirmAction = iota + 1
+	confirmDeleteGroup
+	confirmDeleteItem
+	confirmQuit
+)
+
+type confirmState struct {
+	Action      confirmAction
+	Title       string
+	Message     string
+	ActionLabel string
+	GroupID     string
+	ItemID      string
+}
+
 // App holds the desktop application state.
 type App struct {
 	// Main-thread state, changed by the view and by UI callbacks.
@@ -38,18 +63,27 @@ type App struct {
 	closedGroups map[string]bool
 	tab          tab
 	path         string
-	dirty        bool
+
+	rowsItemID string
+	headerRows []headerRow
+	userRows   [][]headerRow
+	copyTarget string
+
+	confirm    *confirmState
+	allowClose bool
 
 	mu         sync.Mutex
 	running    bool
 	status     string
 	statusKind statusKind
+	dirty      bool
 	traces     []workspace.Trace
 	lastResult *engine.RunResult
 	cancel     context.CancelFunc
 	runner     engine.Runner
 	dispatch   func(func())
 	done       chan struct{}
+	win        *mygo.Window
 }
 
 // NewApp returns an app with a default workspace.
@@ -67,6 +101,7 @@ func NewApp() *App {
 
 func (a *App) attach(win *mygo.Window) {
 	a.mu.Lock()
+	a.win = win
 	a.dispatch = win.Update
 	a.mu.Unlock()
 }
@@ -234,6 +269,18 @@ func (a *App) setStatus(status string, kind statusKind) {
 	a.mu.Unlock()
 }
 
+func (a *App) setDirty(dirty bool) {
+	a.mu.Lock()
+	a.dirty = dirty
+	a.mu.Unlock()
+}
+
+func (a *App) isDirty() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.dirty
+}
+
 func (a *App) runState() (running bool, status string, kind statusKind, traces []workspace.Trace) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -262,6 +309,174 @@ func (a *App) setGroupOpen(id string, open bool) {
 		return
 	}
 	a.closedGroups[id] = true
+}
+
+func (a *App) isTopLevelGroup(id string) bool {
+	for i := range a.workspace.Groups {
+		if a.workspace.Groups[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) addGroup() {
+	group := workspace.NewGroup(workspace.NewID, "新建分组")
+	a.workspace.Groups = append(a.workspace.Groups, group)
+	a.selection = workspace.Selection{Type: workspace.SelectionGroup, GroupID: group.ID}
+	a.setDirty(true)
+}
+
+func (a *App) addSubgroup() {
+	parent, _ := a.selected()
+	if parent == nil {
+		a.addGroup()
+		return
+	}
+	group := workspace.NewGroup(workspace.NewID, "新建分组")
+	parent.Groups = append(parent.Groups, group)
+	delete(a.closedGroups, parent.ID)
+	a.selection = workspace.Selection{Type: workspace.SelectionGroup, GroupID: group.ID}
+	a.setDirty(true)
+}
+
+func (a *App) addItem() {
+	group, _ := a.selected()
+	if group == nil {
+		a.addGroup()
+		group, _ = a.selected()
+	}
+	item := workspace.NewItem(workspace.NewID, "新建请求")
+	group.Items = append(group.Items, item)
+	a.selection = workspace.Selection{Type: workspace.SelectionItem, GroupID: group.ID, ItemID: item.ID}
+	a.rowsItemID = ""
+	a.setDirty(true)
+}
+
+func (a *App) requestDeleteItem() {
+	group, item := a.selected()
+	if item == nil {
+		return
+	}
+	a.confirm = &confirmState{
+		Action:      confirmDeleteItem,
+		Title:       "删除请求",
+		Message:     fmt.Sprintf("确定删除“%s”吗？此操作无法撤销。", item.Name),
+		ActionLabel: "删除",
+		GroupID:     group.ID,
+		ItemID:      item.ID,
+	}
+}
+
+func (a *App) requestDeleteGroup() {
+	group := a.workspace.FindGroup(a.selection.GroupID)
+	if group == nil {
+		return
+	}
+	a.confirm = &confirmState{
+		Action:      confirmDeleteGroup,
+		Title:       "删除分组",
+		Message:     fmt.Sprintf("确定删除分组“%s”及其内容吗？此操作无法撤销。", group.Name),
+		ActionLabel: "删除",
+		GroupID:     group.ID,
+	}
+}
+
+func (a *App) requestOpen() {
+	if a.isDirty() {
+		a.confirm = &confirmState{
+			Action:      confirmOpen,
+			Title:       "打开工作区",
+			Message:     "未保存的更改将丢失，是否继续？",
+			ActionLabel: "继续",
+		}
+		return
+	}
+	go a.pickOpenWorkspace()
+}
+
+func (a *App) applyConfirm() {
+	if a.confirm == nil {
+		return
+	}
+	confirm := a.confirm
+	a.confirm = nil
+	switch confirm.Action {
+	case confirmDeleteGroup:
+		if a.workspace.RemoveGroup(confirm.GroupID) {
+			a.selection = a.workspace.InitialSelection()
+			a.rowsItemID = ""
+			a.setDirty(true)
+		}
+	case confirmDeleteItem:
+		if group := a.workspace.FindGroup(confirm.GroupID); group != nil && group.RemoveItem(confirm.ItemID) {
+			a.selection = workspace.Selection{Type: workspace.SelectionGroup, GroupID: group.ID}
+			a.rowsItemID = ""
+			a.setDirty(true)
+		}
+	case confirmOpen:
+		go a.pickOpenWorkspace()
+	case confirmQuit:
+		a.allowClose = true
+		if a.win != nil {
+			a.win.Close()
+		}
+	}
+}
+
+func (a *App) copyItemTo(item *workspace.Item, target *workspace.Group) {
+	if item == nil || target == nil {
+		return
+	}
+	cloned := workspace.CloneItem(*item, workspace.NewID)
+	cloned.Name = item.Name + " 副本"
+	target.Items = append(target.Items, cloned)
+	a.selection = workspace.Selection{Type: workspace.SelectionItem, GroupID: target.ID, ItemID: cloned.ID}
+	a.rowsItemID = ""
+	a.setDirty(true)
+}
+
+func (a *App) ensureRows(item *workspace.Item) {
+	if a.rowsItemID == item.ID {
+		return
+	}
+	a.rowsItemID = item.ID
+	a.headerRows = rowsFromHeaders(item.Request.Headers)
+	a.userRows = make([][]headerRow, len(item.Users))
+	for i := range item.Users {
+		a.userRows[i] = rowsFromHeaders(item.Users[i].Headers)
+	}
+}
+
+func (a *App) commitRequestHeaders(item *workspace.Item) {
+	item.Request.Headers = headersFromRows(a.headerRows)
+}
+
+func rowsFromHeaders(headers map[string]string) []headerRow {
+	keys := make([]string, 0, len(headers))
+	for key := range headers {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	rows := make([]headerRow, 0, len(keys))
+	for _, key := range keys {
+		rows = append(rows, headerRow{Key: key, Value: headers[key]})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, headerRow{})
+	}
+	return rows
+}
+
+func headersFromRows(rows []headerRow) map[string]string {
+	headers := make(map[string]string, len(rows))
+	for _, row := range rows {
+		key := strings.TrimSpace(row.Key)
+		if key != "" {
+			headers[key] = row.Value
+		}
+	}
+	return headers
 }
 
 type eventBuffer struct {

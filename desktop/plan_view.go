@@ -8,8 +8,14 @@ import (
 
 func (a *App) sidebar(c *ui.Context, t *ui.Theme) {
 	ui.Column(c).Width(260).Shrink(0).FillHeight().Background(t.Surface).Children(func() {
-		ui.Row(c).Padding(12, 14).Children(func() {
-			ui.Text(c, "工作区").Bold()
+		ui.Row(c).Padding(10, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "工作区").Bold().Grow(1)
+			if ui.Button(c, "+ 组").Label("新建分组").Padding(1, 6).Clicked() {
+				a.addGroup()
+			}
+			if ui.Button(c, "+ 请求").Label("新建请求").Padding(1, 6).Clicked() {
+				a.addItem()
+			}
 		})
 		ui.Divider(c)
 		ui.Scroll(c).Grow(1).Padding(6).Children(func() {
