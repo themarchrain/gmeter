@@ -432,7 +432,7 @@ func resolveHeaders(ctx context.Context, headers []Header, variables map[string]
 			if value == "" {
 				return nil, fmt.Errorf("%w: header %q credential %q is empty", ErrCredentialUnavailable, name, header.Credential)
 			}
-			resolved = append(resolved, Header{Name: name, Value: value})
+			resolved = append(resolved, Header{Name: name, Value: value, Protected: true})
 			continue
 		}
 		value, err := interpolate(header.Value, variables, "header "+name)

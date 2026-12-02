@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -30,55 +31,15 @@ func (r *defaultRunner) Run(ctx context.Context, plan TestPlan, opts RunOptions,
 
 	runCtx := ctx
 
-	// MaxDuration stops launching new threads but lets in-flight requests finish,
-	// matching the CLI's historical --max-duration behavior.
-	var maxDurationCh <-chan time.Time
-	if opts.MaxDuration > 0 {
-		timer := time.NewTimer(opts.MaxDuration)
-		defer timer.Stop()
-		maxDurationCh = timer.C
-	}
-
 	client := httpclient.New(int(opts.RequestTimeout / time.Millisecond))
 	coll := collector.New()
 	startedAt := time.Now()
 	publish(sink, RunEvent{Type: EventRunStarted})
 
-	var startDelay time.Duration
-	if opts.RampUp > 0 {
-		startDelay = opts.RampUp / time.Duration(opts.Threads)
-	}
+	runScheduled(runCtx, opts, func(threadIndex int) {
+		runThread(runCtx, threadIndex, plan, opts, client, coll, sink)
+	})
 
-	var wg sync.WaitGroup
-launch:
-	for i := 0; i < opts.Threads; i++ {
-		select {
-		case <-runCtx.Done():
-			break launch
-		case <-maxDurationCh:
-			break launch
-		default:
-		}
-
-		threadIndex := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			runThread(runCtx, threadIndex, plan, opts, client, coll, sink)
-		}()
-
-		if startDelay > 0 {
-			select {
-			case <-runCtx.Done():
-				break launch
-			case <-maxDurationCh:
-				break launch
-			case <-time.After(startDelay):
-			}
-		}
-	}
-
-	wg.Wait()
 	finishedAt := time.Now()
 	duration := finishedAt.Sub(startedAt)
 	records := coll.GetAllRecords()
@@ -102,6 +63,81 @@ launch:
 
 	publish(sink, RunEvent{Type: EventRunCompleted})
 	return result, nil
+}
+
+// RunStream runs the shared scheduling and calls attempt for each loop.
+func RunStream(ctx context.Context, opts RunOptions, attempt func(context.Context, int, int)) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if attempt == nil {
+		return errors.New("attempt callback is required")
+	}
+	if opts.Threads <= 0 {
+		return fmt.Errorf("threads must be > 0")
+	}
+	if opts.Loops <= 0 {
+		return fmt.Errorf("loops must be > 0")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	runScheduled(ctx, opts, func(threadIndex int) {
+		for loopIndex := 0; loopIndex < opts.Loops; loopIndex++ {
+			if ctx.Err() != nil {
+				return
+			}
+			attempt(ctx, threadIndex, loopIndex)
+		}
+	})
+	return ctx.Err()
+}
+
+// runScheduled launches threads with ramp-up and max-duration rules, then
+// waits for every started worker to exit.
+func runScheduled(ctx context.Context, opts RunOptions, worker func(threadIndex int)) {
+	var maxDurationCh <-chan time.Time
+	if opts.MaxDuration > 0 {
+		timer := time.NewTimer(opts.MaxDuration)
+		defer timer.Stop()
+		maxDurationCh = timer.C
+	}
+
+	var startDelay time.Duration
+	if opts.RampUp > 0 && opts.Threads > 0 {
+		startDelay = opts.RampUp / time.Duration(opts.Threads)
+	}
+
+	var wg sync.WaitGroup
+launch:
+	for i := 0; i < opts.Threads; i++ {
+		select {
+		case <-ctx.Done():
+			break launch
+		case <-maxDurationCh:
+			break launch
+		default:
+		}
+
+		threadIndex := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			worker(threadIndex)
+		}()
+
+		if startDelay > 0 {
+			select {
+			case <-ctx.Done():
+				break launch
+			case <-maxDurationCh:
+				break launch
+			case <-time.After(startDelay):
+			}
+		}
+	}
+	wg.Wait()
 }
 
 func runThread(ctx context.Context, threadIndex int, plan TestPlan, opts RunOptions, client *httpclient.Client, coll *collector.Collector, sink EventSink) {

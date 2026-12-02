@@ -93,13 +93,14 @@ type Workspace struct {
 
 // Request is one saved HTTP request.
 type Request struct {
-	ID      string       `json:"id"`
-	Name    string       `json:"name"`
-	Method  string       `json:"method"`
-	URL     string       `json:"url"`
-	Query   []QueryParam `json:"query,omitempty"`
-	Headers []Header     `json:"headers,omitempty"`
-	Body    string       `json:"body,omitempty"`
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	Method        string       `json:"method"`
+	URL           string       `json:"url"`
+	Query         []QueryParam `json:"query,omitempty"`
+	Headers       []Header     `json:"headers,omitempty"`
+	Body          string       `json:"body,omitempty"`
+	MissingFields []string     `json:"-"`
 }
 
 // QueryParam is one ordered query parameter. Repeated names are allowed.
@@ -114,6 +115,7 @@ type Header struct {
 	Name       string `json:"name"`
 	Value      string `json:"value,omitempty"`
 	Credential string `json:"credential,omitempty"`
+	Protected  bool   `json:"-"`
 }
 
 // RequestGroup organizes requests. Groups may nest.
@@ -341,13 +343,14 @@ func (w *Workspace) Validate() error {
 // Clone returns a deep copy of the request.
 func (r Request) Clone() Request {
 	return Request{
-		ID:      r.ID,
-		Name:    r.Name,
-		Method:  r.Method,
-		URL:     r.URL,
-		Query:   cloneQuery(r.Query),
-		Headers: cloneHeaders(r.Headers),
-		Body:    r.Body,
+		ID:            r.ID,
+		Name:          r.Name,
+		Method:        r.Method,
+		URL:           r.URL,
+		Query:         cloneQuery(r.Query),
+		Headers:       cloneHeaders(r.Headers),
+		Body:          r.Body,
+		MissingFields: append([]string(nil), r.MissingFields...),
 	}
 }
 
