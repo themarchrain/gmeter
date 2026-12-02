@@ -1,0 +1,7 @@
+{
+  "name": "gmeter",
+  "identifier": "cc.threadlocal.gmeter",
+  "version": "0.1.0",
+  "main": ".",
+  "out": "build"
+}

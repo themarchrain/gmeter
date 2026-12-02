@@ -3,6 +3,8 @@ package cmd
 import (
 	"os"
 
+	"gmeter/desktop"
+
 	"github.com/spf13/cobra"
 )
 
@@ -24,6 +26,10 @@ var rootCmd = &cobra.Command{
 	Use:   "gmeter",
 	Short: "gmeter is a HTTP pressure testing tool",
 	Long:  `gmeter is a CLI HTTP pressure testing tool for learning Go standard library.`,
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return desktop.Run()
+	},
 }
 
 func Execute() {
@@ -35,6 +41,7 @@ func Execute() {
 func init() {
 	rootCmd.Version = version
 	rootCmd.AddCommand(runCmd)
+	rootCmd.AddCommand(desktopCmd)
 
 	runCmd.Flags().IntVarP(&threads, "threads", "n", 0, "Number of threads (required)")
 	runCmd.Flags().IntVarP(&rampUp, "ramp-up", "t", 0, "Ramp-up period in seconds (default 0)")
