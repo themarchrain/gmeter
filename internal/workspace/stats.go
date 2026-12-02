@@ -49,17 +49,19 @@ type TraceQuery struct {
 
 // Trace is one request row in the results workbench.
 type Trace struct {
-	ThreadID       int               `json:"threadId"`
-	LoopIndex      int               `json:"loopIndex"`
-	RequestIndex   int               `json:"requestIndex"`
-	Success        bool              `json:"success"`
-	Method         string            `json:"method"`
-	URL            string            `json:"url"`
-	RequestHeaders map[string]string `json:"requestHeaders"`
-	ResponseStatus int               `json:"responseStatus"`
-	ResponseTimeMs int64             `json:"responseTimeMs"`
-	ResponseBody   string            `json:"responseBody"`
-	Error          string            `json:"error"`
+	ThreadID        int               `json:"threadId"`
+	LoopIndex       int               `json:"loopIndex"`
+	RequestIndex    int               `json:"requestIndex"`
+	Success         bool              `json:"success"`
+	Method          string            `json:"method"`
+	URL             string            `json:"url"`
+	RequestHeaders  map[string]string `json:"requestHeaders"`
+	RequestBody     string            `json:"requestBody"`
+	ResponseStatus  int               `json:"responseStatus"`
+	ResponseHeaders map[string]string `json:"responseHeaders"`
+	ResponseTimeMs  int64             `json:"responseTimeMs"`
+	ResponseBody    string            `json:"responseBody"`
+	Error           string            `json:"error"`
 }
 
 // ResultGroup is a labeled count in the diagnostics panel.

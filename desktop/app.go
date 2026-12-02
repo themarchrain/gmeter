@@ -13,6 +13,7 @@ import (
 	"gmeter/internal/workspace"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 const maxTraces = 500
@@ -69,6 +70,15 @@ type App struct {
 	userRows   [][]headerRow
 	copyTarget string
 
+	resultsOutcome  string
+	resultsStatus   string
+	resultsLatency  string
+	resultsSort     string
+	resultsSearch   string
+	resultsSelected int
+	resultsPanel    int
+	resultsList     ui.ListState
+
 	confirm    *confirmState
 	allowClose bool
 
@@ -90,12 +100,17 @@ type App struct {
 func NewApp() *App {
 	ws := workspace.Default()
 	return &App{
-		workspace:    ws,
-		selection:    ws.InitialSelection(),
-		closedGroups: map[string]bool{},
-		status:       "就绪",
-		runner:       engine.NewRunner(),
-		dispatch:     func(fn func()) { fn() },
+		workspace:       ws,
+		selection:       ws.InitialSelection(),
+		closedGroups:    map[string]bool{},
+		status:          "就绪",
+		resultsOutcome:  "全部",
+		resultsStatus:   "全部",
+		resultsLatency:  "全部",
+		resultsSort:     "最新",
+		resultsSelected: -1,
+		runner:          engine.NewRunner(),
+		dispatch:        func(fn func()) { fn() },
 	}
 }
 
@@ -149,6 +164,7 @@ func (a *App) StartRun(dryRun bool) {
 	a.lastResult = nil
 	a.cancel = cancel
 	a.done = done
+	a.resultsSelected = -1
 	runner := a.runner
 	a.mu.Unlock()
 
@@ -200,17 +216,19 @@ func (a *App) appendTraces(events []engine.RunEvent) {
 		}
 		request := event.Request
 		a.traces = append(a.traces, workspace.Trace{
-			ThreadID:       event.ThreadID,
-			LoopIndex:      event.LoopIndex,
-			RequestIndex:   request.RequestIndex,
-			Success:        request.Success,
-			Method:         request.Method,
-			URL:            request.URL,
-			RequestHeaders: request.RequestHeaders,
-			ResponseStatus: request.ResponseStatus,
-			ResponseTimeMs: request.ResponseTimeMs,
-			ResponseBody:   request.ResponseBody,
-			Error:          request.Error,
+			ThreadID:        event.ThreadID,
+			LoopIndex:       event.LoopIndex,
+			RequestIndex:    request.RequestIndex,
+			Success:         request.Success,
+			Method:          request.Method,
+			URL:             request.URL,
+			RequestHeaders:  request.RequestHeaders,
+			RequestBody:     request.RequestBody,
+			ResponseStatus:  request.ResponseStatus,
+			ResponseHeaders: request.ResponseHeaders,
+			ResponseTimeMs:  request.ResponseTimeMs,
+			ResponseBody:    request.ResponseBody,
+			Error:           request.Error,
 		})
 	}
 	if len(a.traces) > maxTraces {
@@ -286,6 +304,44 @@ func (a *App) runState() (running bool, status string, kind statusKind, traces [
 	defer a.mu.Unlock()
 	traces = append([]workspace.Trace(nil), a.traces...)
 	return a.running, a.status, a.statusKind, traces
+}
+
+type resultTotals struct {
+	Requests int
+	Success  int
+	Failed   int
+	AvgMs    float64
+	P90Ms    int64
+	P99Ms    int64
+}
+
+// totals returns the finished run's summary when there is one, and the live
+// summary from the buffered traces while running or before a run.
+func (a *App) totals(traces []workspace.Trace) resultTotals {
+	a.mu.Lock()
+	if !a.running && a.lastResult != nil {
+		summary := a.lastResult.Report.Summary
+		a.mu.Unlock()
+		return resultTotals{
+			Requests: summary.TotalRequests,
+			Success:  summary.SuccessCount,
+			Failed:   summary.FailCount,
+			AvgMs:    summary.AvgResponseTimeMs,
+			P90Ms:    summary.P90ResponseTimeMs,
+			P99Ms:    summary.P99ResponseTimeMs,
+		}
+	}
+	a.mu.Unlock()
+
+	stats := workspace.BuildResultStats(traces)
+	return resultTotals{
+		Requests: stats.Total,
+		Success:  stats.Success,
+		Failed:   stats.Failed,
+		AvgMs:    stats.AvgLatencyMs,
+		P90Ms:    stats.P90LatencyMs,
+		P99Ms:    stats.P99LatencyMs,
+	}
 }
 
 func (a *App) selected() (*workspace.Group, *workspace.Item) {

@@ -117,7 +117,14 @@ func TestRunAppendsTracesAndUpdatesStatus(t *testing.T) {
 			}},
 			{Type: engine.EventRunCompleted},
 		},
-		result: &engine.RunResult{Report: reporter.Report{Summary: reporter.Summary{SuccessCount: 1}}},
+		result: &engine.RunResult{Report: reporter.Report{Summary: reporter.Summary{
+			TotalThreads:      1,
+			TotalRequests:     1,
+			SuccessCount:      1,
+			AvgResponseTimeMs: 12,
+			P90ResponseTimeMs: 12,
+			P99ResponseTimeMs: 12,
+		}}},
 	}
 
 	tt := ui.NewTester(app.view, 1280, 800)
@@ -215,14 +222,17 @@ func TestInvalidConfigFailsValidation(t *testing.T) {
 	}
 }
 
-func TestResultsTabPlaceholder(t *testing.T) {
+func TestResultsTabEmptyState(t *testing.T) {
 	app := NewApp()
 	tt := ui.NewTester(app.view, 1280, 800)
 	if err := tt.Click("结果"); err != nil {
 		t.Fatalf("open results tab: %v", err)
 	}
-	if !tt.HasText("结果工作台") {
-		t.Errorf("results placeholder missing, texts %q", tt.Texts())
+	if !tt.HasText("没有匹配的结果") {
+		t.Errorf("empty table message missing, texts %q", tt.Texts())
+	}
+	if !tt.HasText("选择一条记录查看详情") {
+		t.Errorf("empty detail message missing, texts %q", tt.Texts())
 	}
 }
 

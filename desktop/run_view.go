@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"gmeter/internal/workspace"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +27,7 @@ func (a *App) toolbar(c *ui.Context, t *ui.Theme, running bool, status string, k
 	})
 }
 
-func (a *App) summaryRow(c *ui.Context, t *ui.Theme, stats workspace.ResultStats) {
+func (a *App) summaryRow(c *ui.Context, t *ui.Theme, totals resultTotals) {
 	ui.Row(c).Padding(8, 14).Gap(22).AlignItems(ui.Center).Children(func() {
 		stat := func(label, value string, color ui.Color) {
 			ui.Column(c).Gap(1).Children(func() {
@@ -37,12 +35,12 @@ func (a *App) summaryRow(c *ui.Context, t *ui.Theme, stats workspace.ResultStats
 				ui.Text(c, value).FontSize(14).TextColor(color)
 			})
 		}
-		stat("请求", strconv.Itoa(stats.Total), t.Text)
-		stat("成功", strconv.Itoa(stats.Success), t.Success)
-		stat("失败", strconv.Itoa(stats.Failed), t.Danger)
-		stat("平均延迟", fmt.Sprintf("%.0f ms", stats.AvgLatencyMs), t.Text)
-		stat("P90", fmt.Sprintf("%d ms", stats.P90LatencyMs), t.Text)
-		stat("P99", fmt.Sprintf("%d ms", stats.P99LatencyMs), t.Text)
+		stat("请求", strconv.Itoa(totals.Requests), t.Text)
+		stat("成功", strconv.Itoa(totals.Success), t.Success)
+		stat("失败", strconv.Itoa(totals.Failed), t.Danger)
+		stat("平均延迟", fmt.Sprintf("%.0f ms", totals.AvgMs), t.Text)
+		stat("P90", fmt.Sprintf("%d ms", totals.P90Ms), t.Text)
+		stat("P99", fmt.Sprintf("%d ms", totals.P99Ms), t.Text)
 	})
 }
 
