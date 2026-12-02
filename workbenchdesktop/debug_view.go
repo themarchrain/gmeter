@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gmeter/internal/history"
 	"gmeter/internal/requestimport"
 	"gmeter/internal/workbench"
 
@@ -105,6 +106,10 @@ func (a *App) debugHeader(c *ui.Context, t *ui.Theme) {
 	if a.savedID == "" || a.draftDirty {
 		ui.Text(c, "当前是未保存草稿；保存不会自动发送，发送也不会覆盖已保存请求").
 			FontSize(12).TextColor(t.TextMuted)
+	}
+	if len(a.draft.MissingFields) > 0 {
+		ui.Text(c, "缺少字段："+strings.Join(a.draft.MissingFields, "、")).
+			FontSize(12).TextColor(t.Warning)
 	}
 }
 
@@ -360,6 +365,12 @@ func (a *App) sendDebug() {
 				a.setStatus("完成："+result.StatusText, statusSuccess)
 			} else {
 				a.setStatus(fmt.Sprintf("完成：HTTP %d", result.StatusCode), statusSuccess)
+			}
+			if historyErr := a.appendDebugHistory(result); historyErr != nil {
+				a.setStatus(a.status+"；历史未保存："+historyErr.Error(), statusError)
+			}
+			if a.historyKind == history.KindDebug {
+				a.refreshHistory()
 			}
 		})
 	})

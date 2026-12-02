@@ -82,6 +82,9 @@ const (
 	confirmCreatePlan
 	confirmOpenWorkspace
 	confirmDeleteRequest
+	confirmDeletePlan
+	confirmClearHistoryBodies
+	confirmClearHistoryAll
 	confirmQuit
 )
 
@@ -125,6 +128,33 @@ type App struct {
 	importDialect string
 	importError   string
 
+	planDraft          workbench.LoadPlan
+	planRequest        workbench.Request
+	planSaved          bool
+	planDirty          bool
+	planRequestMissing bool
+	loadPreview        string
+	loadPreviewErr     string
+
+	runMu              sync.Mutex
+	runID              uint64
+	runSequence        atomic.Uint64
+	running            bool
+	runCancel          context.CancelFunc
+	stopRequested      bool
+	liveSummary        workbench.LoadSummary
+	liveStatus         workbench.RunStatus
+	lastLoad           *workbench.LoadResult
+	failureDetailIndex int
+
+	historyKind      history.Kind
+	historySummaries []history.Summary
+	historySelected  string
+	historyRecord    *history.Record
+	historyError     string
+	historyBodies    bool
+	exportDetails    bool
+
 	confirm *confirmState
 	closing bool
 
@@ -160,19 +190,22 @@ func NewApp(options Options) *App {
 		ws = workbench.NewWorkspace()
 	}
 	app := &App{
-		opts:          options,
-		settings:      settings,
-		dialogs:       options.Dialogs,
-		executor:      options.Executor,
-		mode:          mode,
-		workspace:     ws,
-		opened:        workbench.OpenedWorkspace{Workspace: ws},
-		status:        "就绪",
-		importDialect: "Bash",
-		envVarText:    make(map[string]string),
-		dispatch:      func(fn func()) { fn() },
+		opts:               options,
+		settings:           settings,
+		dialogs:            options.Dialogs,
+		executor:           options.Executor,
+		mode:               mode,
+		workspace:          ws,
+		opened:             workbench.OpenedWorkspace{Workspace: ws},
+		status:             "就绪",
+		importDialect:      "Bash",
+		envVarText:         make(map[string]string),
+		historyBodies:      true,
+		dispatch:           func(fn func()) { fn() },
+		failureDetailIndex: -1,
 	}
 	app.resetDraft()
+	app.resetLoadDraft()
 	return app
 }
 
@@ -202,6 +235,12 @@ func (a *App) setMode(mode Mode) {
 		return
 	}
 	a.mode = mode
+	a.historyKind = ""
+	a.historySelected = ""
+	a.historyRecord = nil
+	if mode == ModeLoad {
+		a.refreshPlanRequest()
+	}
 	if err := a.settings.SaveMode(mode); err != nil {
 		a.setStatus("模式保存失败："+err.Error(), statusError)
 	}
@@ -233,10 +272,16 @@ func (a *App) waitJobs() {
 
 func (a *App) stopJobs() {
 	a.mu.Lock()
-	cancel := a.debugCancel
+	debugCancel := a.debugCancel
 	a.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if debugCancel != nil {
+		debugCancel()
+	}
+	a.runMu.Lock()
+	runCancel := a.runCancel
+	a.runMu.Unlock()
+	if runCancel != nil {
+		runCancel()
 	}
 }
 

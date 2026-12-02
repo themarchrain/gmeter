@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gmeter/internal/history"
 	"gmeter/internal/workbench"
 )
 
@@ -197,6 +198,7 @@ func (a *App) createLoadPlan() {
 	}
 	a.workspace.LoadPlans = append(a.workspace.LoadPlans, plan)
 	a.dirty = true
+	a.selectPlan(plan.ID)
 	a.setStatus("已创建压测方案", statusSuccess)
 	a.setMode(ModeLoad)
 }
@@ -214,6 +216,12 @@ func (a *App) applyConfirm() {
 		a.beginOpen()
 	case confirmDeleteRequest:
 		a.deleteDraft()
+	case confirmDeletePlan:
+		a.deleteLoadPlan()
+	case confirmClearHistoryBodies:
+		a.clearHistory(history.ClearBodies)
+	case confirmClearHistoryAll:
+		a.clearHistory(history.ClearAll)
 	case confirmQuit:
 		a.allowClose()
 	}

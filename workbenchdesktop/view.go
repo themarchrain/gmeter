@@ -17,6 +17,10 @@ func (a *App) view(c *ui.Context) {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				a.modeBar(c, t)
 				ui.Divider(c)
+				if a.historyKind != "" {
+					a.historyView(c, t)
+					return
+				}
 				if a.mode == ModeLoad {
 					a.loadView(c, t)
 					return
@@ -77,8 +81,13 @@ func (a *App) modeBar(c *ui.Context, t *ui.Theme) {
 			a.setMode(ModeLoad)
 		}
 		ui.Spacer(c)
-		if a.mode == ModeLoad && a.loadRunning() {
-			ui.Text(c, "运行中").FontSize(12).TextColor(t.Warning)
+		if a.loadRunning() {
+			if ui.Button(c, "停止压测").Clicked() {
+				a.stopLoad()
+			}
+			ui.Text(c, "压测会话").FontSize(12).TextColor(t.Warning)
+		} else if a.loadResultSnapshot() != nil || a.liveSummarySnapshot().TotalRequests > 0 {
+			ui.Text(c, "压测会话").FontSize(12).TextColor(t.TextMuted)
 		}
 	})
 }
@@ -117,6 +126,7 @@ func (a *App) sidebar(c *ui.Context, t *ui.Theme) {
 				}
 			})
 		})
+		a.historyButtons(c, t)
 	})
 }
 

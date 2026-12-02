@@ -1,6 +1,10 @@
 package workbenchdesktop
 
 import (
+	"os"
+	"path/filepath"
+
+	"gmeter/internal/history"
 	"gmeter/internal/localcredential"
 
 	"github.com/egoist/mygo"
@@ -11,17 +15,25 @@ import (
 func Run() error {
 	settingsPath, pathErr := defaultSettingsPath()
 	settings := ModeSettings(NewMemoryModeSettings())
+	settingsErr := pathErr
 	if pathErr == nil {
 		if loaded, err := OpenFileModeSettings(settingsPath); err == nil {
 			settings = loaded
+		} else {
+			settingsErr = err
 		}
 	}
+	historyStore, historyErr := openDefaultHistory()
 	app := NewApp(Options{
 		Settings:    settings,
 		Credentials: localcredential.NewSystemStore(),
+		History:     historyStore,
 	})
-	if pathErr != nil {
-		app.setStatus("本机设置不可用："+pathErr.Error(), statusError)
+	if settingsErr != nil {
+		app.setStatus("本机设置不可用："+settingsErr.Error(), statusError)
+	}
+	if historyErr != nil {
+		app.setStatus("本机历史不可用："+historyErr.Error(), statusError)
 	}
 
 	mygo.App.WhenReady(func() {
@@ -64,7 +76,19 @@ func (a *App) attach(win *mygo.Window) {
 }
 
 func (a *App) needsCloseConfirmation() bool {
-	return a.dirty || a.draftDirty || a.loadRunning()
+	return a.dirty || a.draftDirty || a.planDirty || a.loadRunning()
+}
+
+func openDefaultHistory() (HistoryStore, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "gmeter", "history.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	return history.OpenWithOptions(path, history.Options{})
 }
 
 func (a *App) menu() *mygo.Menu {
