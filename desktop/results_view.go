@@ -85,7 +85,7 @@ func (a *App) filterBar(c *ui.Context, t *ui.Theme, all, filtered []workspace.Tr
 		}
 
 		ui.Textf(c, "%d / %d 条", len(filtered), len(all)).FontSize(12).TextColor(t.TextMuted)
-		if ui.Button(c, "导出报告").Clicked() {
+		if ui.Button(c, "导出报告").Disabled(!a.exportAvailable()).Clicked() {
 			go a.ExportReport()
 		}
 	})
@@ -101,6 +101,7 @@ func (a *App) resultsTable(c *ui.Context, t *ui.Theme, traces []workspace.Trace)
 	columns := []ui.TableColumn{
 		{Title: "线程", Width: 52},
 		{Title: "循环", Width: 52},
+		{Title: "条目", Width: 110},
 		{Title: "方法", Width: 68},
 		{Title: "URL"},
 		{Title: "状态", Width: 60, Align: ui.End},
@@ -117,20 +118,22 @@ func (a *App) resultsTable(c *ui.Context, t *ui.Theme, traces []workspace.Trace)
 		case 1:
 			ui.Textf(c, "%d", trace.LoopIndex).SingleLine()
 		case 2:
-			ui.Text(c, trace.Method).SingleLine()
+			ui.Text(c, trace.ItemName).SingleLine()
 		case 3:
-			ui.Text(c, trace.URL).SingleLine()
+			ui.Text(c, trace.Method).SingleLine()
 		case 4:
-			ui.Text(c, traceStatusLabel(trace)).SingleLine()
+			ui.Text(c, trace.URL).SingleLine()
 		case 5:
-			ui.Textf(c, "%d ms", trace.ResponseTimeMs).SingleLine()
+			ui.Text(c, traceStatusLabel(trace)).SingleLine()
 		case 6:
+			ui.Textf(c, "%d ms", trace.ResponseTimeMs).SingleLine()
+		case 7:
 			if trace.Success {
 				ui.Text(c, "成功").TextColor(t.Success)
 			} else {
 				ui.Text(c, "失败").TextColor(t.Danger)
 			}
-		case 7:
+		case 8:
 			ui.Text(c, trace.Error).SingleLine()
 		}
 	}).Grow(1)
@@ -148,6 +151,10 @@ func (a *App) detailView(c *ui.Context, t *ui.Theme, traces []workspace.Trace) {
 		ui.Column(c).Gap(10).Children(func() {
 			ui.Textf(c, "线程 %d · 循环 %d · 请求 %d", trace.ThreadID, trace.LoopIndex, trace.RequestIndex).
 				FontSize(12).TextColor(t.TextMuted)
+			if trace.GroupName != "" || trace.ItemName != "" {
+				ui.Textf(c, "分组 %s · 条目 %s", trace.GroupName, trace.ItemName).
+					FontSize(12).TextColor(t.TextMuted)
+			}
 			ui.Textf(c, "%s %s", trace.Method, trace.URL).SingleLine()
 			status, color := "成功", t.Success
 			if !trace.Success {

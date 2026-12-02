@@ -1,14 +1,20 @@
 package desktop
 
 import (
+	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 
+	"gmeter/internal/engine"
 	"gmeter/internal/reporter"
 	"gmeter/internal/workspace"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+var errNoReport = errors.New("还没有可导出的运行报告")
 
 func jsonFilter() []mygo.FileFilter {
 	return []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}
@@ -104,18 +110,52 @@ func (a *App) SaveWorkspaceAs() {
 	})
 }
 
+func (a *App) reportSnapshot() (*engine.RunResult, *groupRun) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastResult, a.lastGroup
+}
+
+func (a *App) exportAvailable() bool {
+	single, group := a.reportSnapshot()
+	if group != nil {
+		return len(group.Items) > 0
+	}
+	return single != nil
+}
+
+func (a *App) writeReport(path string) error {
+	single, group := a.reportSnapshot()
+	if group != nil {
+		if len(group.Items) == 0 {
+			return errNoReport
+		}
+		data, err := json.MarshalIndent(buildGroupReport(group), "", "  ")
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, data, 0644)
+	}
+	if single == nil {
+		return errNoReport
+	}
+	return reporter.Write(single.Report, path)
+}
+
 // ExportReport writes the last run's report as JSON.
 func (a *App) ExportReport() {
-	a.mu.Lock()
-	result := a.lastResult
-	a.mu.Unlock()
-	if result == nil {
-		a.setStatus("还没有可导出的运行报告", statusError)
+	if !a.exportAvailable() {
+		a.setStatus(errNoReport.Error(), statusError)
 		return
+	}
+	_, group := a.reportSnapshot()
+	defaultPath := "report.json"
+	if group != nil {
+		defaultPath = "group-report.json"
 	}
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Title:       "导出报告",
-		DefaultPath: "report.json",
+		DefaultPath: defaultPath,
 		Filters:     jsonFilter(),
 	})
 	if err != nil {
@@ -125,7 +165,7 @@ func (a *App) ExportReport() {
 	if path == "" {
 		return
 	}
-	if err := reporter.Write(result.Report, path); err != nil {
+	if err := a.writeReport(path); err != nil {
 		a.setStatus("导出失败："+err.Error(), statusError)
 		return
 	}

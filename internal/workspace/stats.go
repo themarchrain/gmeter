@@ -49,6 +49,8 @@ type TraceQuery struct {
 
 // Trace is one request row in the results workbench.
 type Trace struct {
+	GroupName       string            `json:"groupName"`
+	ItemName        string            `json:"itemName"`
 	ThreadID        int               `json:"threadId"`
 	LoopIndex       int               `json:"loopIndex"`
 	RequestIndex    int               `json:"requestIndex"`

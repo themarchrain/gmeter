@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"gmeter/internal/collector"
 	"gmeter/internal/engine"
+	"gmeter/internal/reporter"
 	"gmeter/internal/workspace"
 
 	"github.com/egoist/mygo"
@@ -88,7 +90,9 @@ type App struct {
 	statusKind statusKind
 	dirty      bool
 	traces     []workspace.Trace
+	live       liveStats
 	lastResult *engine.RunResult
+	lastGroup  *groupRun
 	cancel     context.CancelFunc
 	runner     engine.Runner
 	dispatch   func(func())
@@ -128,14 +132,21 @@ func (a *App) post(fn func()) {
 	dispatch(fn)
 }
 
-// StartRun validates the selected item and runs it, or only validates it when
-// dryRun is true.
+// StartRun runs the selected item or group, or only validates it when dryRun
+// is true.
 func (a *App) StartRun(dryRun bool) {
 	group, item := a.selected()
-	if item == nil {
-		a.setStatus("请先选择一个请求条目", statusError)
-		return
+	switch {
+	case item != nil:
+		a.startItemRun(group, item, dryRun)
+	case group != nil:
+		a.startGroupRun(group, dryRun)
+	default:
+		a.setStatus("请先选择一个分组或请求条目", statusError)
 	}
+}
+
+func (a *App) startItemRun(group *workspace.Group, item *workspace.Item, dryRun bool) {
 	plan := a.workspace.ResolvePlan(group, item)
 	config := a.workspace.ResolveExecution(group, item)
 	opts := config.RunOptions()
@@ -149,37 +160,48 @@ func (a *App) StartRun(dryRun bool) {
 		return
 	}
 
-	a.mu.Lock()
-	if a.running {
-		a.mu.Unlock()
+	ctx, done, runner, ok := a.beginRun()
+	if !ok {
 		return
 	}
 	buffer := &eventBuffer{}
+	buffer.setLabel(group.Name, item.Name)
+	go a.execute(ctx, runner, plan, opts, buffer, done)
+}
+
+// beginRun switches the app into the running state. Callers must have already
+// validated the plan.
+func (a *App) beginRun() (context.Context, chan struct{}, engine.Runner, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.running {
+		return nil, nil, nil, false
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	a.running = true
 	a.status = "运行中"
 	a.statusKind = statusNeutral
 	a.traces = nil
+	a.live = liveStats{}
 	a.lastResult = nil
+	a.lastGroup = nil
 	a.cancel = cancel
 	a.done = done
 	a.resultsSelected = -1
-	runner := a.runner
-	a.mu.Unlock()
+	return ctx, done, a.runner, true
+}
 
-	go a.execute(ctx, runner, plan, opts, buffer, done)
+type runOutcome struct {
+	result *engine.RunResult
+	err    error
 }
 
 func (a *App) execute(ctx context.Context, runner engine.Runner, plan engine.TestPlan, opts engine.RunOptions, buffer *eventBuffer, done chan struct{}) {
-	type outcome struct {
-		result *engine.RunResult
-		err    error
-	}
-	out := make(chan outcome, 1)
+	out := make(chan runOutcome, 1)
 	go func() {
 		result, err := runner.Run(ctx, plan, opts, buffer)
-		out <- outcome{result: result, err: err}
+		out <- runOutcome{result: result, err: err}
 	}()
 
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -200,37 +222,57 @@ func (a *App) flush(buffer *eventBuffer) {
 	if len(events) == 0 {
 		return
 	}
-	a.post(func() { a.applyEvents(events) })
+	a.post(func() { a.applyBuffered(events) })
 }
 
 func (a *App) applyEvents(events []engine.RunEvent) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.appendTraces(events)
+	for _, event := range events {
+		a.appendTrace(event, "", "")
+	}
+	a.trimTraces()
 }
 
-func (a *App) appendTraces(events []engine.RunEvent) {
+func (a *App) applyBuffered(events []bufferedEvent) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.appendBufferedLocked(events)
+}
+
+func (a *App) appendBufferedLocked(events []bufferedEvent) {
 	for _, event := range events {
-		if event.Type != engine.EventRequestFinished || event.Request == nil {
-			continue
-		}
-		request := event.Request
-		a.traces = append(a.traces, workspace.Trace{
-			ThreadID:        event.ThreadID,
-			LoopIndex:       event.LoopIndex,
-			RequestIndex:    request.RequestIndex,
-			Success:         request.Success,
-			Method:          request.Method,
-			URL:             request.URL,
-			RequestHeaders:  request.RequestHeaders,
-			RequestBody:     request.RequestBody,
-			ResponseStatus:  request.ResponseStatus,
-			ResponseHeaders: request.ResponseHeaders,
-			ResponseTimeMs:  request.ResponseTimeMs,
-			ResponseBody:    request.ResponseBody,
-			Error:           request.Error,
-		})
+		a.appendTrace(event.event, event.groupName, event.itemName)
 	}
+	a.trimTraces()
+}
+
+func (a *App) appendTrace(event engine.RunEvent, groupName, itemName string) {
+	if event.Type != engine.EventRequestFinished || event.Request == nil {
+		return
+	}
+	request := event.Request
+	a.traces = append(a.traces, workspace.Trace{
+		GroupName:       groupName,
+		ItemName:        itemName,
+		ThreadID:        event.ThreadID,
+		LoopIndex:       event.LoopIndex,
+		RequestIndex:    request.RequestIndex,
+		Success:         request.Success,
+		Method:          request.Method,
+		URL:             request.URL,
+		RequestHeaders:  request.RequestHeaders,
+		RequestBody:     request.RequestBody,
+		ResponseStatus:  request.ResponseStatus,
+		ResponseHeaders: request.ResponseHeaders,
+		ResponseTimeMs:  request.ResponseTimeMs,
+		ResponseBody:    request.ResponseBody,
+		Error:           request.Error,
+	})
+	a.live.add(request)
+}
+
+func (a *App) trimTraces() {
 	if len(a.traces) > maxTraces {
 		a.traces = append([]workspace.Trace(nil), a.traces[len(a.traces)-maxTraces:]...)
 	}
@@ -240,7 +282,7 @@ func (a *App) finish(buffer *eventBuffer, result *engine.RunResult, err error, d
 	events := buffer.drain()
 	a.post(func() {
 		a.mu.Lock()
-		a.appendTraces(events)
+		a.appendBufferedLocked(events)
 		if result != nil {
 			a.lastResult = result
 		}
@@ -315,23 +357,80 @@ type resultTotals struct {
 	P99Ms    int64
 }
 
-// totals returns the finished run's summary when there is one, and the live
-// summary from the buffered traces while running or before a run.
+type liveStats struct {
+	total     int
+	success   int
+	failed    int
+	totalMs   int64
+	latencies []int64
+}
+
+func (s *liveStats) add(request *collector.RequestRecord) {
+	s.total++
+	if request.Success {
+		s.success++
+	} else {
+		s.failed++
+	}
+	s.totalMs += request.ResponseTimeMs
+	s.latencies = append(s.latencies, request.ResponseTimeMs)
+}
+
+func (s *liveStats) snapshot() resultTotals {
+	if s.total == 0 {
+		return resultTotals{}
+	}
+	sorted := append([]int64(nil), s.latencies...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	return resultTotals{
+		Requests: s.total,
+		Success:  s.success,
+		Failed:   s.failed,
+		AvgMs:    float64(s.totalMs) / float64(s.total),
+		P90Ms:    latencyPercentile(sorted, 90),
+		P99Ms:    latencyPercentile(sorted, 99),
+	}
+}
+
+func latencyPercentile(sorted []int64, p int) int64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(len(sorted)-1)*p/100]
+}
+
+func totalsFromSummary(summary reporter.Summary) resultTotals {
+	return resultTotals{
+		Requests: summary.TotalRequests,
+		Success:  summary.SuccessCount,
+		Failed:   summary.FailCount,
+		AvgMs:    summary.AvgResponseTimeMs,
+		P90Ms:    summary.P90ResponseTimeMs,
+		P99Ms:    summary.P99ResponseTimeMs,
+	}
+}
+
+// totals prefers the finished run summary and falls back to the live
+// accumulator, which sees every event even when the trace list is capped.
 func (a *App) totals(traces []workspace.Trace) resultTotals {
 	a.mu.Lock()
-	if !a.running && a.lastResult != nil {
-		summary := a.lastResult.Report.Summary
-		a.mu.Unlock()
-		return resultTotals{
-			Requests: summary.TotalRequests,
-			Success:  summary.SuccessCount,
-			Failed:   summary.FailCount,
-			AvgMs:    summary.AvgResponseTimeMs,
-			P90Ms:    summary.P90ResponseTimeMs,
-			P99Ms:    summary.P99ResponseTimeMs,
+	if !a.running {
+		if a.lastResult != nil {
+			summary := a.lastResult.Report.Summary
+			a.mu.Unlock()
+			return totalsFromSummary(summary)
+		}
+		if a.lastGroup != nil && len(a.lastGroup.Items) > 0 {
+			summary := a.lastGroup.Summary
+			a.mu.Unlock()
+			return totalsFromSummary(summary)
 		}
 	}
+	live := a.live.snapshot()
 	a.mu.Unlock()
+	if live.Requests > 0 {
+		return live
+	}
 
 	stats := workspace.BuildResultStats(traces)
 	return resultTotals{
@@ -535,19 +634,39 @@ func headersFromRows(rows []headerRow) map[string]string {
 	return headers
 }
 
-type eventBuffer struct {
-	mu     sync.Mutex
-	events []engine.RunEvent
+type bufferedEvent struct {
+	event     engine.RunEvent
+	groupName string
+	itemName  string
 }
 
-// Publish buffers an engine event until the next view refresh.
-func (b *eventBuffer) Publish(event engine.RunEvent) {
+type eventBuffer struct {
+	mu        sync.Mutex
+	events    []bufferedEvent
+	groupName string
+	itemName  string
+}
+
+func (b *eventBuffer) setLabel(groupName, itemName string) {
 	b.mu.Lock()
-	b.events = append(b.events, event)
+	b.groupName = groupName
+	b.itemName = itemName
 	b.mu.Unlock()
 }
 
-func (b *eventBuffer) drain() []engine.RunEvent {
+// Publish buffers an engine event until the next view refresh, keeping the
+// group and item that were active when the event fired.
+func (b *eventBuffer) Publish(event engine.RunEvent) {
+	b.mu.Lock()
+	b.events = append(b.events, bufferedEvent{
+		event:     event,
+		groupName: b.groupName,
+		itemName:  b.itemName,
+	})
+	b.mu.Unlock()
+}
+
+func (b *eventBuffer) drain() []bufferedEvent {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.events) == 0 {

@@ -213,6 +213,8 @@ func (a *App) groupEditor(c *ui.Context, t *ui.Theme, group *workspace.Group) {
 
 			ui.Textf(c, "请求 %d 个 · 子分组 %d 个", len(group.Items), len(group.Groups)).
 				FontSize(12).TextColor(t.TextMuted)
+			ui.Textf(c, "开始将按顺序运行 %d 个直属请求", len(group.Items)).
+				FontSize(12).TextColor(t.TextMuted)
 		})
 	})
 }
