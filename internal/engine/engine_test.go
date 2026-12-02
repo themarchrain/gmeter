@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -145,6 +147,83 @@ func TestRunnerMaxDurationStopsLaunchingButKeepsInFlight(t *testing.T) {
 	}
 	if result.Report.Summary.SuccessCount != 1 {
 		t.Errorf("expected in-flight request to complete, got %d successes", result.Report.Summary.SuccessCount)
+	}
+}
+
+func TestRunnerRecordsInvalidURLErrorWithoutStrictValidation(t *testing.T) {
+	plan := TestPlan{Request: RequestSpec{Method: "GET", URL: "http://[::1"}}
+	opts := RunOptions{Threads: 1, Loops: 1, RequestTimeout: time.Second}
+
+	result, err := NewRunner().Run(context.Background(), plan, opts, nil)
+	if err != nil {
+		t.Fatalf("Run rejected an invalid URL instead of recording a failure: %v", err)
+	}
+	if result == nil {
+		t.Fatal("expected a result")
+	}
+	if got := result.Report.Summary.TotalRequests; got != 1 {
+		t.Errorf("total requests = %d, want 1", got)
+	}
+	if got := result.Report.Summary.SuccessCount; got != 0 {
+		t.Errorf("success count = %d, want 0", got)
+	}
+	if got := result.Report.Summary.FailCount; got != 1 {
+		t.Errorf("fail count = %d, want 1", got)
+	}
+	if len(result.Records) != 1 || len(result.Records[0].LoopResults) != 1 || len(result.Records[0].LoopResults[0].Requests) != 1 {
+		t.Fatalf("unexpected record structure: %+v", result.Records)
+	}
+	record := result.Records[0].LoopResults[0].Requests[0]
+	if record.Success {
+		t.Error("invalid URL request should not be marked successful")
+	}
+	if !strings.Contains(record.Error, "failed to create request") {
+		t.Errorf("record error = %q, want request creation failure", record.Error)
+	}
+}
+
+func TestRunnerAllowsZeroLoops(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	plan := TestPlan{Request: RequestSpec{Method: "GET", URL: server.URL}}
+	opts := RunOptions{Threads: 1, Loops: 0, RequestTimeout: time.Second}
+
+	result, err := NewRunner().Run(context.Background(), plan, opts, nil)
+	if err != nil {
+		t.Fatalf("Run rejected zero loops: %v", err)
+	}
+	if got := result.Report.Summary.TotalRequests; got != 0 {
+		t.Errorf("total requests = %d, want 0", got)
+	}
+	if got := hits.Load(); got != 0 {
+		t.Errorf("server hits = %d, want 0", got)
+	}
+}
+
+func TestRunnerAllowsZeroRequestTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	plan := TestPlan{Request: RequestSpec{Method: "GET", URL: server.URL}}
+	opts := RunOptions{Threads: 1, Loops: 1, RequestTimeout: 0}
+
+	result, err := NewRunner().Run(context.Background(), plan, opts, nil)
+	if err != nil {
+		t.Fatalf("Run rejected a zero request timeout: %v", err)
+	}
+	if got := result.Report.Summary.TotalRequests; got != 1 {
+		t.Errorf("total requests = %d, want 1", got)
+	}
+	if got := result.Report.Summary.SuccessCount; got != 1 {
+		t.Errorf("success count = %d, want 1", got)
 	}
 }
 

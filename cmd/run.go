@@ -34,6 +34,15 @@ func runPressureTest(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
+	// The CLI keeps the historical lenient checks; strict plan validation
+	// belongs to the GUI.
+	if threads <= 0 {
+		return fmt.Errorf("threads must be > 0")
+	}
+	if len(cfg.Users) > 0 && len(cfg.Users) < threads {
+		return fmt.Errorf("insufficient user configs: %d users for %d threads", len(cfg.Users), threads)
+	}
+
 	plan := engine.TestPlanFromConfig(cfg)
 	opts := engine.RunOptions{
 		Threads:        threads,

@@ -109,9 +109,51 @@ func TestDoRequestTimeout(t *testing.T) {
 	}
 }
 
+func TestDoRequestZeroTimeoutDoesNotExpire(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := New(0)
+	result := client.DoRequest(context.Background(), "GET", server.URL, nil, "")
+
+	if !result.Success {
+		t.Errorf("Expected success with zero timeout, got false. Error: %s", result.Error)
+	}
+	if result.ResponseStatus != http.StatusOK {
+		t.Errorf("Expected status 200, got %d", result.ResponseStatus)
+	}
+}
+
+func TestDoRequestHonorsParentContextCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+
+	client := New(5000)
+	result := client.DoRequest(ctx, "GET", server.URL, nil, "")
+
+	if result.Success {
+		t.Error("Expected success=false after parent context cancellation, got true")
+	}
+	if result.Error == "" {
+		t.Error("Expected error message for parent context cancellation")
+	}
+}
+
 func TestDoRequestInvalidURL(t *testing.T) {
 	client := New(5000)
-	result := client.DoRequest(context.Background(), "GET", "http://invalid-domain-that-does-not-exist.com", nil, "")
+	result := client.DoRequest(context.Background(), "GET", "http://[::1", nil, "")
 
 	if result.Success {
 		t.Errorf("Expected success=false for invalid URL, got true")

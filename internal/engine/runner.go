@@ -23,9 +23,6 @@ func NewRunner() Runner {
 }
 
 func (r *defaultRunner) Run(ctx context.Context, plan TestPlan, opts RunOptions, sink EventSink) (*RunResult, error) {
-	if err := Validate(plan, opts); err != nil {
-		return nil, err
-	}
 	if err := ctx.Err(); err != nil {
 		publish(sink, RunEvent{Type: EventRunCanceled, Error: err.Error()})
 		return nil, err

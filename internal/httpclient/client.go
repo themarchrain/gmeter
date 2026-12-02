@@ -63,9 +63,13 @@ func (c *Client) DoRequest(ctx context.Context, method, url string, headers map[
 		ctx = context.Background()
 	}
 
-	// Execute request with context for timeout
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
+	// A zero timeout means no per-request deadline. The parent context still
+	// applies, so callers can cancel a run at any time.
+	if c.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
 
 	req = req.WithContext(ctx)
 
