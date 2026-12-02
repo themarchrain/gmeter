@@ -143,6 +143,46 @@ func SaveAs(opened OpenedWorkspace, dst string) error {
 	return writeWorkspace(dst, opened.Workspace)
 }
 
+func validatePersistable(ws *Workspace) error {
+	for i := range ws.Requests {
+		if err := validateHeaderPersistence(ws.Requests[i].Headers, fmt.Sprintf("requests[%d].headers", i)); err != nil {
+			return err
+		}
+	}
+	for i := range ws.LoadPlans {
+		for j := range ws.LoadPlans[i].Users {
+			path := fmt.Sprintf("loadPlans[%d].users[%d].headers", i, j)
+			if err := validateHeaderPersistence(ws.LoadPlans[i].Users[j].Headers, path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateHeaderPersistence(headers []Header, path string) error {
+	for i, header := range headers {
+		if header.Value != "" && header.Credential != "" {
+			return fmt.Errorf("%w: %s[%d] %q has both a value and a credential", ErrInvalidHeader, path, i, header.Name)
+		}
+		if header.Credential != "" || header.Value == "" {
+			continue
+		}
+		if isSensitiveHeaderName(header.Name) {
+			return fmt.Errorf("%w: %s[%d] %q", ErrSensitiveHeader, path, i, header.Name)
+		}
+	}
+	return nil
+}
+
+func isSensitiveHeaderName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "token":
+		return true
+	}
+	return false
+}
+
 func decodeSingleDocument(data []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
@@ -197,6 +237,9 @@ func ensureCollections(ws *Workspace) {
 }
 
 func writeWorkspace(path string, ws *Workspace) error {
+	if err := validatePersistable(ws); err != nil {
+		return err
+	}
 	if err := ws.Validate(); err != nil {
 		return fmt.Errorf("invalid workspace: %w", err)
 	}
