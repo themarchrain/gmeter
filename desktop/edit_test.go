@@ -10,6 +10,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// clickNumberInput focuses a NumberInput by clicking inside its text field.
+// The center of the row can fall between the field and its step buttons
+// when font metrics differ, which would leave the field unfocused.
+func clickNumberInput(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok || r.W <= 0 || r.H <= 0 {
+		t.Fatalf("number input %q is not visible: %+v", label, r)
+	}
+	tt.ClickAt(r.X+r.W/4, r.Y+r.H/2)
+}
+
 func TestAddRenameAndDeleteGroup(t *testing.T) {
 	app := NewApp()
 	tt := ui.NewTester(app.view, 1280, 800)
@@ -127,9 +139,7 @@ func TestExecutionOverrides(t *testing.T) {
 	app := NewApp()
 	tt := ui.NewTester(app.view, 1280, 800)
 
-	if err := tt.Click("条目线程"); err != nil {
-		t.Fatalf("focus item threads: %v", err)
-	}
+	clickNumberInput(t, tt, "条目线程")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("3")
 	_, item := app.selected()
@@ -150,18 +160,14 @@ func TestExecutionOverrides(t *testing.T) {
 	if err := tt.Click("Default Group"); err != nil {
 		t.Fatalf("select group: %v", err)
 	}
-	if err := tt.Click("默认循环"); err != nil {
-		t.Fatalf("focus default loops: %v", err)
-	}
+	clickNumberInput(t, tt, "默认循环")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("2")
 	if app.workspace.DefaultExecution.Loops != 2 {
 		t.Errorf("default loops = %d", app.workspace.DefaultExecution.Loops)
 	}
 
-	if err := tt.Click("分组线程"); err != nil {
-		t.Fatalf("focus group threads: %v", err)
-	}
+	clickNumberInput(t, tt, "分组线程")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("4")
 	group := app.workspace.FindGroup(app.selection.GroupID)
@@ -330,9 +336,7 @@ func TestEditedWorkspaceSurvivesSaveAndLoad(t *testing.T) {
 	if err := tt.Click("新建分组"); err != nil {
 		t.Fatalf("add group: %v", err)
 	}
-	if err := tt.Click("默认循环"); err != nil {
-		t.Fatalf("focus default loops: %v", err)
-	}
+	clickNumberInput(t, tt, "默认循环")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("2")
 
@@ -344,9 +348,7 @@ func TestEditedWorkspaceSurvivesSaveAndLoad(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Nested")
-	if err := tt.Click("分组线程"); err != nil {
-		t.Fatalf("focus group threads: %v", err)
-	}
+	clickNumberInput(t, tt, "分组线程")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("4")
 
@@ -363,9 +365,7 @@ func TestEditedWorkspaceSurvivesSaveAndLoad(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("https://example.com/health")
-	if err := tt.Click("条目循环"); err != nil {
-		t.Fatalf("focus item loops: %v", err)
-	}
+	clickNumberInput(t, tt, "条目循环")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("7")
 
