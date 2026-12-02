@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-func intPointer(value int) *int {
-	return &value
-}
-
 func profileTestWorkspace() *Workspace {
 	return &Workspace{
 		Version:      Version,
