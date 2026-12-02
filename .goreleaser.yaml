@@ -27,5 +27,5 @@ checksum:
 
 release:
   github:
-    owner: Nahiyi
-    name: gometer
+    owner: themarchrain
+    name: gmeter
