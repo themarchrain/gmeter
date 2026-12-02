@@ -1,11 +1,11 @@
 # GMeter
 
-命令行 HTTP 压测工具，用于学习 Go 语言标准库、命令行程序以及并发知识。
+HTTP 压测工具。CLI 面向自动化场景、无 GUI 的平台（如 Linux 服务器）和 AI Agent，报告为 JSON；桌面 GUI 面向人工操作，后续开发。
 
 ## 安装
 
 ```bash
-git clone https://github.com/Nahiyi/gmeter
+git clone https://github.com/themarchrain/gmeter
 cd gmeter
 go install
 ```
@@ -19,15 +19,10 @@ go run .
 ## 快速开始
 
 ```bash
-# 1. 创建配置文件
-cp req.json.example req.json
-# 编辑 req.json 中的 URL 和请求参数
-
+# 1. 创建 req.json，格式见下方“配置文件”
 # 2. 运行压测
 gmeter run -n 10 -t 5 -l 3 -c ./req.json -o ./report.json
-
-# 3. 查看报告
-# 用浏览器打开 viewer.html，拖入 report.json 查看
+# 3. 读取 report.json，交给脚本或 Agent 处理
 ```
 
 ## 命令行参数
@@ -79,7 +74,3 @@ gmeter run <options>
   > 一般用于配置不同线程对应不同的用户（通过请求头的 token 区分）
 
 - users 数组长度需要 >= 线程数
-
-## 报告查看器
-
-直接用浏览器打开 `viewer.html`，将 JSON 报告文件拖入即可查看可视化报表。

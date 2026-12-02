@@ -28,7 +28,7 @@ gmeter run [参数]
 
 ## 配置文件结构
 
-配置文件为 JSON 格式，示例见 `req.json.example`。
+配置文件为 JSON 格式，示例：
 
 ```json
 {
@@ -145,7 +145,6 @@ gmeter/
 │   ├── httpclient/       # HTTP 客户端封装（超时控制、请求发送）
 │   ├── collector/        # 结果收集（并发安全的结果聚合）
 │   └── reporter/         # JSON 报告生成
-├── req.json.example      # 示例配置文件
 └── CLAUDE.md
 ```
 

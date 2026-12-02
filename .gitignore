@@ -21,6 +21,7 @@ go.work
 dist/
 build/
 bin/
+.mygo/
 
 # IDE files
 .vscode/
@@ -36,9 +37,17 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+.local/
+.claude/
+
+.codegraph/
 
 # Log files
 *.log
+
+# Local run files
+req.json
+report*.json
 
 # Temporary files
 tmp/
