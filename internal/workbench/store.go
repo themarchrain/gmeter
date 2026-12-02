@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -145,8 +146,16 @@ func SaveAs(opened OpenedWorkspace, dst string) error {
 
 func validatePersistable(ws *Workspace) error {
 	for i := range ws.Requests {
+		if err := validateURLCredentials(ws.Requests[i].URL, ws.Requests[i].Query); err != nil {
+			return fmt.Errorf("requests[%d]: %w", i, err)
+		}
 		if err := validateHeaderPersistence(ws.Requests[i].Headers, fmt.Sprintf("requests[%d].headers", i)); err != nil {
 			return err
+		}
+	}
+	for i := range ws.Environments {
+		if err := validateURLCredentials(ws.Environments[i].BaseURL, nil); err != nil {
+			return fmt.Errorf("environments[%d]: %w", i, err)
 		}
 	}
 	for i := range ws.LoadPlans {
@@ -155,6 +164,27 @@ func validatePersistable(ws *Workspace) error {
 			if err := validateHeaderPersistence(ws.LoadPlans[i].Users[j].Headers, path); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateURLCredentials(raw string, query []QueryParam) error {
+	if strings.TrimSpace(raw) != "" {
+		if parsed, err := url.Parse(raw); err == nil {
+			if parsed.User != nil {
+				return fmt.Errorf("%w: user information", ErrSensitiveURL)
+			}
+			for key := range parsed.Query() {
+				if isSensitiveQueryKey(key) {
+					return fmt.Errorf("%w: query %q", ErrSensitiveURL, key)
+				}
+			}
+		}
+	}
+	for _, parameter := range query {
+		if isSensitiveQueryKey(parameter.Name) {
+			return fmt.Errorf("%w: query %q", ErrSensitiveURL, parameter.Name)
 		}
 	}
 	return nil

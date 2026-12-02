@@ -25,6 +25,7 @@ var (
 	ErrLoadGroupNotFound     = errors.New("load group not found")
 	ErrNoPlans               = errors.New("load group has no direct plans")
 	ErrSensitiveHeader       = errors.New("sensitive header value must be a credential reference")
+	ErrSensitiveURL          = errors.New("url contains a sensitive credential parameter")
 )
 
 func ensureNoLiteralSensitiveHeaders(headers []Header) error {
